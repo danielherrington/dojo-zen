@@ -170,6 +170,7 @@ LOGIN_PAGE = """<!doctype html>
   <input type="password" name="token" autocomplete="current-password" placeholder="Access code" required autofocus>
   <input type="hidden" name="next" value="{next}">
   <button type="submit">Sign in</button>
+  <p style="margin:16px 0 0"><a href="/privacy">Privacy</a></p>
 </form></body></html>"""
 
 
@@ -213,6 +214,12 @@ async def serve_index():
     if not index_file.exists():
         raise HTTPException(status_code=404, detail="Web application UI not found")
     return HTMLResponse(content=index_file.read_text(encoding="utf-8"))
+
+
+@app.get("/privacy", response_class=HTMLResponse, include_in_schema=False)
+async def privacy_page():
+    """Public privacy notice, linked from Google's consent screen (DAN-550). Static: no family data."""
+    return HTMLResponse((WEB_DIR / "privacy.html").read_text(encoding="utf-8"))
 
 
 @app.post("/api/ask", response_model=QAResult)
@@ -440,10 +447,23 @@ async def sync_now():
         raise HTTPException(status_code=500, detail=str(e))
 
 
+# DAN-600: get_stats() reads every stored document (~365 Firestore reads). An uptime monitor polls
+# this route about every 100 s, so the stats are reused for a few minutes instead of re-read each time.
+STATUS_CACHE_SECONDS = 300
+_status_cache: Dict[str, Any] = {"at": None, "stats": None}
+
+
+def _cached_stats() -> Dict[str, Any]:
+    now = time.monotonic()
+    if _status_cache["at"] is None or now - _status_cache["at"] >= STATUS_CACHE_SECONDS:
+        _status_cache.update(at=now, stats=db.get_stats())
+    return _status_cache["stats"]
+
+
 @app.get("/api/status")
 async def get_status():
-    """Health and database statistics."""
-    stats = db.get_stats()
+    """Health and database statistics (stats may be up to STATUS_CACHE_SECONDS old)."""
+    stats = _cached_stats()
     return {
         "status": "online",
         "stats": stats,
