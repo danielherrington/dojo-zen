@@ -873,7 +873,7 @@
           html += `<div class="sources-box"><strong>Sources from ClassDojo:</strong>`;
           data.sources.forEach(s => {
             html += `
-              <div class="source-item" onclick="jumpToItem('${escapeHtml(s.item_id)}')" title="Click to view in Class Feed">
+              <div class="source-item" onclick="jumpToItem(${jsArg(s.item_id)})" title="Click to view in Class Feed">
                 <div class="source-meta" style="display: flex; justify-content: space-between; align-items: center;">
                   <span>${escapeHtml(s.author)} &bull; ${escapeHtml(s.posted_at_str)}</span>
                   <span style="color: var(--primary); font-weight: 600; font-size: 11px;">View in Feed ↗</span>
@@ -887,7 +887,7 @@
         if (data.suggested_followups && data.suggested_followups.length > 0) {
           html += `<div class="chip-container" style="margin-top: 12px;">`;
           data.suggested_followups.forEach(f => {
-            html += `<button class="chip" onclick="askChip('${escapeHtml(f)}')">${escapeHtml(f)}</button>`;
+            html += `<button class="chip" onclick="askChip(${jsArg(f)})">${escapeHtml(f)}</button>`;
           });
           html += `</div>`;
         }
@@ -922,7 +922,7 @@
                     <div class="card-title">${urgentBadge}${escapeHtml(a.summary)}</div>
                     <div class="card-meta">📅 Posted: ${escapeHtml(a.posted_at_str)} &bull; ${escapeHtml(a.author || '')}</div>
                   </div>
-                  ${a.item_id ? `<button class="action-btn-sm" onclick="jumpToItem('${escapeHtml(a.item_id)}')">View in Feed ↗</button>` : ''}
+                  ${a.item_id ? `<button class="action-btn-sm" onclick="jumpToItem(${jsArg(a.item_id)})">View in Feed ↗</button>` : ''}
                 </div>
                 ${imagesHtml}
               </div>`;
@@ -941,7 +941,7 @@
                     <div class="card-title" style="color: #1e3a8a;">${escapeHtml(d.title)}</div>
                     <div class="card-meta">📅 Posted: ${escapeHtml(d.posted_at_str || '')} &bull; ${escapeHtml(d.author || '')}</div>
                   </div>
-                  ${d.item_id ? `<button class="action-btn-sm" onclick="jumpToItem('${escapeHtml(d.item_id)}')">View in Feed ↗</button>` : ''}
+                  ${d.item_id ? `<button class="action-btn-sm" onclick="jumpToItem(${jsArg(d.item_id)})">View in Feed ↗</button>` : ''}
                 </div>
                 ${d.details && d.details !== d.title ? `<div class="card-body">${escapeHtml(d.details)}</div>` : ''}
                 ${imagesHtml}
@@ -960,7 +960,7 @@
                     <div class="card-title" style="color: #065f46;">From: ${escapeHtml(m.sender)}</div>
                     <div class="card-meta">📅 Sent: ${escapeHtml(m.posted_at_str)}</div>
                   </div>
-                  ${m.item_id ? `<button class="action-btn-sm" onclick="jumpToItem('${escapeHtml(m.item_id)}')">View in Feed ↗</button>` : ''}
+                  ${m.item_id ? `<button class="action-btn-sm" onclick="jumpToItem(${jsArg(m.item_id)})">View in Feed ↗</button>` : ''}
                 </div>
                 <div class="card-body" style="color: #1e293b; font-size: 14.5px; margin-top: 6px;">&ldquo;${escapeHtml(m.body)}&rdquo;</div>
               </div>`;
@@ -980,7 +980,7 @@
                     <div class="card-title" style="color: #5b21b6;">${escapeHtml(h.author)}</div>
                     <div class="card-meta">📅 Posted: ${escapeHtml(h.posted_at_str)} ${metaBadge}</div>
                   </div>
-                  ${h.item_id ? `<button class="action-btn-sm" onclick="jumpToItem('${escapeHtml(h.item_id)}')">View in Feed ↗</button>` : ''}
+                  ${h.item_id ? `<button class="action-btn-sm" onclick="jumpToItem(${jsArg(h.item_id)})">View in Feed ↗</button>` : ''}
                 </div>
                 <div class="card-body">${escapeHtml(h.text)}</div>
                 ${imagesHtml}
@@ -1022,7 +1022,7 @@
         if (hasVideos) {
           const vUrl = videoUrls[idx] || videoUrls[0];
           out += `
-            <div class="video-thumbnail-wrap" onclick="openLightbox('${escapeHtml(vUrl)}', '${escapeHtml(caption || 'Classroom Video')}', true, '${escapeHtml(img)}')">
+            <div class="video-thumbnail-wrap" onclick="openLightbox(${jsArg(vUrl)}, ${jsArg(caption || 'Classroom Video')}, true, ${jsArg(img)})">
               <img src="${escapeHtml(img)}" class="feed-photo" loading="lazy" alt="Video thumbnail" />
               <div class="video-play-badge">
                 <span>▶ Watch Video</span>
@@ -1030,7 +1030,7 @@
             </div>`;
         } else {
           out += `
-            <img src="${escapeHtml(img)}" class="feed-photo" loading="lazy" alt="Attachment" onclick="openLightbox('${escapeHtml(img)}', '${escapeHtml(caption || 'Attachment')}', false)" />`;
+            <img src="${escapeHtml(img)}" class="feed-photo" loading="lazy" alt="Attachment" onclick="openLightbox(${jsArg(img)}, ${jsArg(caption || 'Attachment')}, false)" />`;
         }
       });
       out += '</div>';
@@ -1104,7 +1104,7 @@
               const displayImg = thumb || path;
               const duration = att.metadata && att.metadata.duration ? `${Math.round(att.metadata.duration)}s` : '';
               attachmentsHtml += `
-                <div class="video-thumbnail-wrap" onclick="openLightbox('${escapeHtml(path)}', '${escapeHtml(it.author || 'Classroom Video')}', true, '${escapeHtml(displayImg)}')">
+                <div class="video-thumbnail-wrap" onclick="openLightbox(${jsArg(path)}, ${jsArg(it.author || 'Classroom Video')}, true, ${jsArg(displayImg)})">
                   <img src="${escapeHtml(displayImg)}" class="feed-photo" loading="lazy" alt="Video thumbnail" />
                   <div class="video-play-badge">
                     <span>▶ Watch Video ${duration ? `(${duration})` : ''}</span>
@@ -1120,7 +1120,7 @@
                 </a>`;
             } else if (path) {
               attachmentsHtml += `
-                <img src="${escapeHtml(path)}" class="feed-photo" loading="lazy" alt="Post Attachment" onclick="openLightbox('${escapeHtml(path)}', '${escapeHtml(it.author || 'Post Attachment')}', false)" />`;
+                <img src="${escapeHtml(path)}" class="feed-photo" loading="lazy" alt="Post Attachment" onclick="openLightbox(${jsArg(path)}, ${jsArg(it.author || 'Post Attachment')}, false)" />`;
             }
           });
           attachmentsHtml += '</div>';
@@ -1163,7 +1163,7 @@
             // Button to trigger OCR scan on demand
             attachmentsHtml += `
               <div class="ocr-scan-cta" id="ocr-cta-${escapeHtml(it.id)}">
-                <button class="action-btn-sm" onclick="triggerOcrScan('${escapeHtml(it.id)}')" id="scan-btn-${escapeHtml(it.id)}" style="background: #e0f2fe; color: #0284c7; border-color: #bae6fd;">
+                <button class="action-btn-sm" onclick="triggerOcrScan(${jsArg(it.id)})" id="scan-btn-${escapeHtml(it.id)}" style="background: #e0f2fe; color: #0284c7; border-color: #bae6fd;">
                   🔍 Extract Flyer / Image Text (Gemini OCR)
                 </button>
               </div>`;
@@ -1178,7 +1178,7 @@
                 <div class="card-meta">📅 Posted: ${escapeHtml(it.posted_at_str)}</div>
               </div>
               <div style="display: flex; gap: 6px; flex-shrink: 0;">
-                <button class="action-btn-sm" onclick="copyDeepLink('${escapeHtml(it.id)}')" title="Copy direct link to this post">🔗 Share</button>
+                <button class="action-btn-sm" onclick="copyDeepLink(${jsArg(it.id)})" title="Copy direct link to this post">🔗 Share</button>
                 <a class="action-btn-sm" href="https://home.classdojo.com/#/story/${escapeHtml(it.id)}" target="_blank" rel="noopener" title="Open original in ClassDojo">↗ Dojo</a>
               </div>
             </div>
@@ -1375,6 +1375,13 @@
       // Line breaks
       text = text.replace(/\n\n/g, '<br><br>');
       return text;
+    }
+
+    // Quote a value as a JS string literal inside an inline on*="" attribute. escapeHtml alone isn't
+    // enough there: the browser decodes &#39; back to ' before running the handler, so an apostrophe
+    // ("Ms. Alonso's Class") broke the call and a crafted value could run script.
+    function jsArg(value) {
+      return escapeHtml(JSON.stringify(String(value ?? '')));
     }
 
     function escapeHtml(str) {
