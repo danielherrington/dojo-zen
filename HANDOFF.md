@@ -196,6 +196,17 @@ curl -s -X POST https://dojo.herrington.ai/api/sync | python3 -m json.tool
 | `/t/o/*`, `/t/c/*` | Public email open pixel and click redirect (DAN-200): they take only random 32-hex email ids, store no IPs or user-agents, return no data, and redirect only to same-site paths |
 | `/api/cron/*` | `CRON_SECRET` always; there's no built-in default, and an empty secret rejects every call |
 
+**Sign in with Google (DAN-637)** is in [`src/dojo/google_auth.py`](src/dojo/google_auth.py). It turns on when `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `DOJO_SESSION_KEY` and `DOJO_ALLOWED_EMAILS` are all set; keep all four in Secret Manager. The allowlist holds family addresses and must never be committed.
+- **Portal:** `/login` shows "Sign in with Google", which goes to `/auth/google` and back to `/auth/google/callback`. Google is asked for `openid email` only. Only allowlisted, verified addresses get a signed 30-day `__session` cookie.
+- **MCP connectors:** they use the standard MCP authorization flow:
+  - A 401 from `/mcp` names `/.well-known/oauth-protected-resource`.
+  - `/.well-known/oauth-authorization-server` lists the endpoints.
+  - Clients register at `/oauth/register`, authorize at `/oauth/authorize` (PKCE S256 required), sign in with Google, then see a consent page (`/oauth/approve`).
+  - `/oauth/token` issues a 1-hour access token and a 30-day refresh token.
+- **Revoking:** everything is HMAC-signed and stateless (no tables). Every request and every refresh checks the allowlist again. Removing an address cuts that person off at once; rotating `DOJO_SESSION_KEY` signs everyone out.
+- **Legacy codes:** `DOJO_ACCESS_TOKEN` codes keep working alongside Google sign-in until they're removed.
+- **Google client:** a Web application OAuth client in Google project `dojo-zen-herrington` (consent screen "Dojo Zen", In production), with redirect URI `https://dojo.herrington.ai/auth/google/callback`.
+
 **Where secrets live (rotated 2026-11-16):** `CRON_SECRET` and `DOJO_ACCESS_TOKEN` are env vars on the `dojo-zen` Cloud Run service. Copies are in Daniel's macOS Keychain (service `dojo-zen`, accounts `CRON_SECRET` / `DOJO_ACCESS_TOKEN`; read one with `security find-generic-password -s dojo-zen -a CRON_SECRET -w`). Never commit them. The GitHub deploy no longer touches Cloud Scheduler (DAN-478): the three jobs above are managed by hand, so the deploy account needs no scheduler or secret access. To rotate `CRON_SECRET`, update the Secret Manager secret, then update each job's `Authorization` header with `gcloud scheduler jobs update http <job> --update-headers`.
 
 **Secret Manager (DAN-402 / DAN-414):** `DOJO_ACCESS_TOKEN` was rotated on 2026-11-20 and now lives only in Secret Manager secret `dojo-access-token`, mounted as an env var (`--update-secrets DOJO_ACCESS_TOKEN=dojo-access-token:latest`); the Keychain copy above is the old, revoked code. `CRON_SECRET`, `DOJO_PASSWORD`, `SMTP_PASS` and `GEMINI_API_KEY` are still plain env values on the service. `uv run python scripts/move_secrets_to_secret_manager.py` prints the plan (names only); `--apply` copies each value into secret `dojo-zen-<name>`, grants the runtime account access, and swaps all of them to `latest` secret references in one `gcloud run services replace`, so no revision runs without the access token. After that, rotate a secret with `gcloud secrets versions add` and a new revision; never `--env-vars-file`, which replaces every env var.
