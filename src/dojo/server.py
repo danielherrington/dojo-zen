@@ -11,10 +11,12 @@ from pydantic import BaseModel
 from starlette.routing import Route
 from mcp.server.transport_security import TransportSecuritySettings
 
+from dojo import google_auth
 from dojo.config import settings
 from dojo.auth import (
     SESSION_COOKIE,
     AccessGuardMiddleware,
+    configured_tokens,
     cron_token_is_valid,
     is_cloud_run,
     safe_next,
@@ -72,6 +74,9 @@ app = FastAPI(
 if mcp_subapp.routes:
     app.routes.append(Route("/mcp", endpoint=mcp_subapp.routes[0].endpoint))
 app.mount("/mcp", mcp_subapp)
+
+# Sign in with Google for the portal and MCP OAuth for connectors (DAN-637).
+app.include_router(google_auth.build_router())
 
 # Token gate for the portal, /api/* and /mcp (no-op unless REQUIRE_AUTH=true). DAN-166.
 app.add_middleware(AccessGuardMiddleware)
@@ -157,27 +162,43 @@ LOGIN_PAGE = """<!doctype html>
 <style>
   body{{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f8fafc;color:#0f172a;
        display:flex;min-height:100vh;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}}
-  form{{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;width:100%;max-width:360px}}
+  .card{{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;width:100%;max-width:360px}}
   h1{{font-size:20px;margin:0 0 8px}} p{{color:#475569;font-size:14px;margin:0 0 16px}}
   input{{width:100%;box-sizing:border-box;padding:10px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px}}
-  button{{margin-top:12px;width:100%;padding:10px;border:0;border-radius:8px;background:#4f46e5;color:#fff;font-size:16px}}
+  button,.btn{{display:block;box-sizing:border-box;text-align:center;text-decoration:none;margin-top:12px;width:100%;
+       padding:10px;border:0;border-radius:8px;background:#4f46e5;color:#fff;font-size:16px}}
+  .secondary{{background:#e2e8f0;color:#0f172a}} form{{margin-top:16px}}
   .err{{color:#dc2626}}
 </style></head><body>
-<form method="post" action="/login">
+<div class="card">
   <h1>🎒 DojoZen</h1>
-  <p>This family portal is private. Enter your access code.</p>
+  <p>This family portal is private.</p>
   {error}
-  <input type="password" name="token" autocomplete="current-password" placeholder="Access code" required autofocus>
-  <input type="hidden" name="next" value="{next}">
-  <button type="submit">Sign in</button>
+  {google}
+  {code_form}
   <p style="margin:16px 0 0"><a href="/privacy">Privacy</a></p>
-</form></body></html>"""
+</div></body></html>"""
+
+GOOGLE_BUTTON = '<a class="btn" href="/auth/google?next={next}">Sign in with Google</a>'
+CODE_FORM = """<form method="post" action="/login">
+  <input type="password" name="token" autocomplete="current-password" placeholder="Access code" required{autofocus}>
+  <input type="hidden" name="next" value="{next}">
+  <button type="submit"{secondary}>Sign in with access code</button>
+</form>"""
 
 
 def _render_login(next_path: str, error: str = "") -> str:
     import html as _html
+    from urllib.parse import quote as _quote
     err = f'<p class="err">{_html.escape(error)}</p>' if error else ""
-    return LOGIN_PAGE.format(error=err, next=_html.escape(safe_next(next_path), quote=True))
+    nxt = safe_next(next_path)
+    google_on = google_auth.google_enabled(settings)
+    google = GOOGLE_BUTTON.format(next=_html.escape(_quote(nxt, safe=""), quote=True)) if google_on else ""
+    # The access code form stays while legacy codes are configured (DAN-637 rollout).
+    code_form = CODE_FORM.format(next=_html.escape(nxt, quote=True), autofocus="" if google_on else " autofocus",
+                                 secondary=' class="secondary"' if google_on else "") \
+        if configured_tokens(settings) or not google_on else ""
+    return LOGIN_PAGE.format(error=err, google=google, code_form=code_form)
 
 
 @app.get("/login", response_class=HTMLResponse)

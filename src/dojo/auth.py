@@ -6,6 +6,8 @@ auto-deploying never locks out existing MCP clients. Once enabled:
 * ``/mcp`` and the ``/api/*`` data endpoints need a ``DOJO_ACCESS_TOKEN``, sent as
   ``Authorization: Bearer <token>`` or as the portal's ``__session`` cookie (set by ``/login``).
   Never in the URL: query strings land in request logs (DAN-414).
+* Or, with Google sign-in set up (DAN-637), a signed ``__session`` cookie from ``/auth/google`` or an
+  MCP OAuth access token for an allowlisted Google account (see ``dojo.google_auth``).
 * ``/`` redirects to ``/login`` without a valid session.
 * The Twilio webhook must carry a valid ``X-Twilio-Signature``.
 
@@ -24,6 +26,7 @@ from urllib.parse import quote
 from starlette.responses import JSONResponse, RedirectResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from dojo import google_auth
 from dojo.config import Settings, settings as default_settings
 
 logger = logging.getLogger(__name__)
@@ -86,6 +89,14 @@ def safe_next(target: Optional[str]) -> str:
     return target
 
 
+def _www_authenticate(s: Settings) -> str:
+    """Points MCP clients at the OAuth metadata so they can start Google sign-in (DAN-637)."""
+    if not google_auth.google_enabled(s):
+        return 'Bearer realm="dojo-zen"'
+    meta = google_auth.base_url(s) + "/.well-known/oauth-protected-resource"
+    return f'Bearer realm="dojo-zen", resource_metadata="{meta}"'
+
+
 class AccessGuardMiddleware:
     """Pure ASGI middleware (keeps MCP's streaming responses intact) that enforces the access token."""
 
@@ -109,14 +120,17 @@ class AccessGuardMiddleware:
 
         headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
         # Header or cookie only: a token in the URL would be stored in Cloud Run request logs (DAN-414).
-        candidate = _bearer(headers.get("authorization")) or _cookie(headers.get("cookie"), SESSION_COOKIE)
+        bearer = _bearer(headers.get("authorization"))
+        candidate = bearer or _cookie(headers.get("cookie"), SESSION_COOKIE)
 
-        if token_is_valid(candidate, self.settings):
+        # Legacy access codes, or (DAN-637) a Google session cookie / MCP OAuth access token.
+        if token_is_valid(candidate, self.settings) or google_auth.principal(candidate, not bearer, self.settings):
             await self.app(scope, receive, send)
             return
 
-        if not configured_tokens(self.settings):
-            logger.error("REQUIRE_AUTH is on but DOJO_ACCESS_TOKEN is empty; refusing all private requests.")
+        if not configured_tokens(self.settings) and not google_auth.google_enabled(self.settings):
+            logger.error("REQUIRE_AUTH is on but neither DOJO_ACCESS_TOKEN nor Google sign-in is set up; "
+                         "refusing all private requests.")
 
         if path == "/" and scope.get("method") == "GET":
             qs = scope.get("query_string", b"").decode("latin-1")
@@ -124,9 +138,9 @@ class AccessGuardMiddleware:
             response = RedirectResponse(f"/login?next={quote(target, safe='')}", status_code=303)
         else:
             response = JSONResponse(
-                {"detail": "Unauthorized: DojoZen access token required."},
+                {"detail": "Unauthorized: sign in to DojoZen (Google sign-in or access token required)."},
                 status_code=401,
-                headers={"WWW-Authenticate": 'Bearer realm="dojo-zen"'},
+                headers={"WWW-Authenticate": _www_authenticate(self.settings)},
             )
         await response(scope, receive, send)
 

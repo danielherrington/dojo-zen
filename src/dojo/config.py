@@ -89,6 +89,12 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("REQUIRE_AUTH", "").lower() in ("true", "1", "yes")
     )
 
+    # Sign in with Google (DAN-637): the portal and MCP connectors (OAuth) for allowlisted Google accounts.
+    google_oauth_client_id: str = Field(default_factory=lambda: os.getenv("GOOGLE_OAUTH_CLIENT_ID", ""))
+    google_oauth_client_secret: str = Field(default_factory=lambda: os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", ""))
+    allowed_emails: str = Field(default_factory=lambda: os.getenv("DOJO_ALLOWED_EMAILS", ""))  # comma-separated
+    session_key: str = Field(default_factory=lambda: os.getenv("DOJO_SESSION_KEY", ""))  # signs sessions/tokens
+
     # Analytics (DAN-200/DAN-233). ANALYTICS=off is the master kill switch for every tracker, counter
     # and herrington.usage.v1 event; EMAIL_TRACKING / USAGE_ANALYTICS switch off one part each.
     analytics_enabled: bool = Field(
