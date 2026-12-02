@@ -75,3 +75,34 @@ def test_html_pages_carry_security_headers():
                 assert directive in csp
             assert res.headers["x-content-type-options"] == "nosniff"
     assert "content-security-policy" not in client.get("/api/status").headers  # JSON untouched
+
+
+INLINE_ARGS = ["Ms. Alonso (Ms. Alonso's Class)", "x');alert(1);//", 'say "hi" \\ </script>', "",
+               "https://svideos.example.test/v.mp4?Policy=a&Signature=b~c_"]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_inline_handler_args_survive_quotes_and_cannot_break_out():
+    """A teacher's name with an apostrophe stopped feed videos and photos from opening."""
+    script = "\n".join([
+        _js_function("escapeHtml"), _js_function("jsArg"),
+        # What the browser does with onclick="...": decode the entities, then run the code.
+        "const decode = s => s.replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\").replace(/&lt;/g, '<')"
+        ".replace(/&gt;/g, '>').replace(/&amp;/g, '&');",
+        "const seen = []; const openLightbox = (...a) => seen.push(a);",
+        f"for (const v of {json.dumps(INLINE_ARGS)}) {{",
+        "  const attr = `openLightbox(${jsArg(v)}, ${jsArg(v)}, true)`;",
+        "  if (attr.includes('\"')) throw new Error('raw double quote would end the attribute');",
+        "  eval(decode(attr));",
+        "}",
+        "process.stdout.write(JSON.stringify(seen));",
+    ])
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out == [[v, v, True] for v in INLINE_ARGS]
+
+
+def test_inline_handlers_never_quote_values_themselves():
+    src = INDEX.read_text(encoding="utf-8")
+    handlers = re.findall(r'on[a-z]+="[^"]*"', src)
+    assert any("jsArg(" in h for h in handlers)
+    assert not [h for h in handlers if "'${" in h]
