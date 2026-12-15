@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Move dojo-zen's secret env vars from plain Cloud Run env values into Secret Manager (DAN-402 follow-up).
+"""Move dojo-zen's secret and personal env vars from plain Cloud Run env values into Secret Manager
+(DAN-402 follow-up; family contact details added in DAN-699).
 
 Dry run by default: prints the plan with names only. ``--apply`` does it:
 
@@ -40,6 +41,13 @@ SECRET_ENV = [
     "DOJO_PASSWORD",
     "SMTP_PASS",
     "GEMINI_API_KEY",
+    # Personal details, not credentials (DAN-699): anyone who can view the service could read them.
+    "FAMILY_PHONE_NUMBERS",
+    "EMAIL_TO",
+    "EMAIL_FROM",  # its address is the SMTP_USER address
+    "DOJO_EMAIL",
+    "SMTP_USER",
+    "FAMILY_SCHOOLS",
 ]
 
 

@@ -219,6 +219,8 @@ It needs no logging role (Cloud Run collects stdout and stderr itself). `dojo-ze
 
 **Secret Manager (DAN-402 / DAN-414):** `DOJO_ACCESS_TOKEN` was rotated on 2026-11-20 and now lives only in Secret Manager secret `dojo-access-token`, mounted as an env var (`--update-secrets DOJO_ACCESS_TOKEN=dojo-access-token:latest`); the Keychain copy above is the old, revoked code. `CRON_SECRET`, `DOJO_PASSWORD`, `SMTP_PASS` and `GEMINI_API_KEY` are still plain env values on the service. `uv run python scripts/move_secrets_to_secret_manager.py` prints the plan (names only); `--apply` copies each value into secret `dojo-zen-<name>`, grants the runtime account access, and swaps all of them to `latest` secret references in one `gcloud run services replace`, so no revision runs without the access token. After that, rotate a secret with `gcloud secrets versions add` and a new revision; never `--env-vars-file`, which replaces every env var.
 
+**Personal settings (DAN-699):** the same script also covers `FAMILY_PHONE_NUMBERS`, `EMAIL_TO`, `EMAIL_FROM`, `DOJO_EMAIL`, `SMTP_USER` and `FAMILY_SCHOOLS`, as secrets `dojo-zen-<name>`. Never set them with `--update-env-vars`. Once they're moved, change one (for example the digest recipients) with `gcloud secrets versions add dojo-zen-email-to --data-file=-`, then deploy a new revision.
+
 `DOJO_ACCESS_TOKEN` can hold several comma-separated tokens (for example one per family member or MCP client), so a single token can be revoked.
 
 **Rollout:** (1) set `DOJO_ACCESS_TOKEN`, `TWILIO_AUTH_TOKEN` and `CRON_SECRET` on the `dojo-zen` service; (2) add the bearer header to MCP clients:
