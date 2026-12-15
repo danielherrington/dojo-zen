@@ -49,3 +49,61 @@ def test_original_is_not_mutated():
 
 def test_new_secret_ids_follow_service_prefix():
     assert mod.secret_id("GEMINI_API_KEY") == "dojo-zen-gemini-api-key"
+
+
+PERSONAL = {
+    "FAMILY_PHONE_NUMBERS": "dojo-zen-family-phone-numbers",
+    "EMAIL_TO": "dojo-zen-email-to",
+    "EMAIL_FROM": "dojo-zen-email-from",
+    "DOJO_EMAIL": "dojo-zen-dojo-email",
+    "SMTP_USER": "dojo-zen-smtp-user",
+    "FAMILY_SCHOOLS": "dojo-zen-family-schools",
+}
+
+
+def test_personal_settings_move_to_secrets():
+    """DAN-699: contact details and schools must not be readable from the service config."""
+    svc = _service()
+    env = svc["spec"]["template"]["spec"]["containers"][0]["env"]
+    env[:] = [{"name": n, "value": f"private-{n}"} for n in PERSONAL] + [{"name": "SMTP_HOST", "value": "smtp.test"}]
+    names = mod.plan(svc)
+    assert names == list(PERSONAL)
+    out = mod.to_secret_refs(svc, names)
+    refs = {e["name"]: e.get("valueFrom", {}).get("secretKeyRef", {}).get("name")
+            for e in out["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert refs == {**PERSONAL, "SMTP_HOST": None}
+    assert "private-" not in json.dumps(out)
+
+
+def _run_main(monkeypatch, capsys, *argv):
+    """Run main() against a fake gcloud; returns (exit code, stdout, calls)."""
+    svc = _service()
+    svc["spec"]["template"]["spec"]["containers"][0]["env"] = [{"name": n, "value": f"private-{n}"} for n in PERSONAL]
+    live, calls = {"svc": svc}, []
+
+    def fake(*args, data=None, check=True):
+        calls.append((args, data))
+        if args[:3] == ("run", "services", "replace"):
+            live["svc"] = json.loads(Path(args[3]).read_text())
+        return mod.subprocess.CompletedProcess(args, 1 if args[1] == "describe" else 0, json.dumps(live["svc"]), "")
+
+    monkeypatch.setattr(mod, "_gcloud", fake)
+    monkeypatch.setattr(mod.sys, "argv", ["move", *argv])
+    return mod.main(), capsys.readouterr().out, calls
+
+
+def test_dry_run_changes_nothing_and_prints_no_values(monkeypatch, capsys):
+    code, out, calls = _run_main(monkeypatch, capsys)
+    assert code == 0 and "private-" not in out and "dojo-zen-email-to" in out
+    assert [args[:3] for args, _ in calls] == [("run", "services", "describe")]
+
+
+def test_apply_grants_the_live_runtime_account_and_never_prints_values(monkeypatch, capsys):
+    code, out, calls = _run_main(monkeypatch, capsys, "--apply")
+    assert code == 0 and "private-" not in out
+    granted = {args[2] for args, _ in calls if args[1] == "add-iam-policy-binding" and "serviceAccount:sa@test" in args}
+    assert granted == set(PERSONAL.values())
+    assert all("private-" not in " ".join(args) for args, _ in calls)  # values go by stdin only
+    stored = {args[3]: data for args, data in calls if args[1:3] == ("versions", "add")}
+    assert stored == {sid: f"private-{n}" for n, sid in PERSONAL.items()}
+    assert sum(args[:3] == ("run", "services", "replace") for args, _ in calls) == 1
