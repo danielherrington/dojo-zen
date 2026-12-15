@@ -6,6 +6,8 @@ REGION="us-central1"
 SERVICE_NAME="dojo-zen"
 SITE_TARGET="dojo"
 SITE_ID="herrington-dojo"
+# Least-privilege runtime account (DAN-697). Its roles are listed in HANDOFF.md.
+RUNTIME_SA="dojo-zen-run@herrington-ai-site.iam.gserviceaccount.com"
 
 echo "============================================================"
 echo "🚀 Deploying Dojo Zen to Firebase & Cloud Run"
@@ -28,6 +30,7 @@ gcloud run deploy "$SERVICE_NAME" \
   --source . \
   --region "$REGION" \
   --project "$PROJECT_ID" \
+  --service-account "$RUNTIME_SA" \
   --allow-unauthenticated \
   --memory 512Mi \
   --cpu 1 \

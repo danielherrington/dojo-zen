@@ -31,7 +31,7 @@ import httpx
 
 GCLOUD = os.path.expanduser("~/google-cloud-sdk/bin/gcloud")
 PROJECT = "herrington-ai-site"
-RUNTIME_SA = "647998166555-compute@developer.gserviceaccount.com"
+RUNTIME_SA = "dojo-zen-run@herrington-ai-site.iam.gserviceaccount.com"
 SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"

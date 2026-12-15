@@ -3,7 +3,9 @@
 import re
 from pathlib import Path
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "deploy.yml"
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "deploy.yml"
+RUNTIME_SA = "dojo-zen-run@herrington-ai-site.iam.gserviceaccount.com"
 
 
 def _step(src: str, name: str) -> str:
@@ -28,3 +30,21 @@ def test_deploy_stays_keyless_and_gated():
 def test_deploy_never_touches_scheduler_or_the_cron_secret():
     src = WORKFLOW.read_text()
     assert "gcloud scheduler" not in src and "secrets.CRON_SECRET" not in src
+
+
+def test_every_deploy_path_uses_the_least_privilege_runtime_account():
+    """DAN-697: the default compute account has project-wide Editor; no deploy may fall back to it."""
+    for path in (WORKFLOW, ROOT / "scripts" / "deploy.sh"):
+        src = path.read_text()
+        assert re.search(rf'^\s*RUNTIME_SA[:=]\s*"?{re.escape(RUNTIME_SA)}"?$', src, re.M), path.name
+        deploys = re.findall(r"gcloud run deploy (?:.*\\\n)+.*", src)
+        assert deploys and all('--service-account "$RUNTIME_SA"' in d for d in deploys), path.name
+    for doc in (ROOT / "HANDOFF.md", ROOT / ".agents/skills/dojo-cloud-deploy-and-dns/SKILL.md"):
+        deploys = re.findall(r"gcloud run deploy dojo-zen (?:.*\\\n)+.*", doc.read_text())
+        assert deploys and all(f"--service-account {RUNTIME_SA}" in d for d in deploys), doc.name
+
+
+def test_no_script_grants_secrets_to_the_default_compute_account():
+    for path in (ROOT / "scripts").iterdir():
+        if path.suffix in {".py", ".sh"}:
+            assert "compute@developer" not in path.read_text(), path.name
