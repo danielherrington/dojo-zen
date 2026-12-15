@@ -321,9 +321,6 @@ def cmd_analyze_images(args: argparse.Namespace) -> None:
     from dojo.vision import analyze_feed_attachments
 
     db = get_db()
-    client = DojoClient(session_file=settings.dojo_session_file)
-    cookies = {c.name: c.value for c in client.client.cookies.jar} if hasattr(client, "client") and client.client.cookies else {}
-
     all_items = db.get_all_feed_items()
     candidates = []
     for it in all_items:
@@ -368,7 +365,7 @@ def cmd_analyze_images(args: argparse.Namespace) -> None:
         header = item.get("header") or item.get("content_text", "")[:40]
         console.print(f"[dim][{idx}/{len(to_process)}][/dim] [bold]{author}[/bold] - [dim]{header}...[/dim]")
 
-        ocr_results = analyze_feed_attachments(item, cookies=cookies)
+        ocr_results = analyze_feed_attachments(item)
         if ocr_results:
             db.update_item_ocr(item_id, ocr_results)
             for res in ocr_results:
