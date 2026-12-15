@@ -151,6 +151,7 @@ gcloud run deploy dojo-zen \
   --source . \
   --region us-central1 \
   --project herrington-ai-site \
+  --service-account dojo-zen-run@herrington-ai-site.iam.gserviceaccount.com \
   --allow-unauthenticated \
   --memory 512Mi \
   --cpu 1 \
@@ -208,6 +209,13 @@ curl -s -X POST https://dojo.herrington.ai/api/sync | python3 -m json.tool
 - **Google client:** a Web application OAuth client in Google project `dojo-zen-herrington` (consent screen "Dojo Zen", In production), with redirect URI `https://dojo.herrington.ai/auth/google/callback`.
 
 **Where secrets live (rotated 2026-11-16):** `CRON_SECRET` and `DOJO_ACCESS_TOKEN` are env vars on the `dojo-zen` Cloud Run service. Copies are in Daniel's macOS Keychain (service `dojo-zen`, accounts `CRON_SECRET` / `DOJO_ACCESS_TOKEN`; read one with `security find-generic-password -s dojo-zen -a CRON_SECRET -w`). Never commit them. The GitHub deploy no longer touches Cloud Scheduler (DAN-478): the three jobs above are managed by hand, so the deploy account needs no scheduler or secret access. To rotate `CRON_SECRET`, update the Secret Manager secret, then update each job's `Authorization` header with `gcloud scheduler jobs update http <job> --update-headers`.
+
+**Runtime account (DAN-697):** `dojo-zen` runs as `dojo-zen-run@herrington-ai-site.iam.gserviceaccount.com`, not the default compute account (which holds project-wide Editor). It has only:
+- `roles/datastore.user` on `herrington-ai-site`: the app's Firestore reads and writes. Firestore IAM can't be limited to the `dojo_*` collections, so this covers every collection in the shared `(default)` database.
+- `roles/datastore.viewer` on `family-schedule-helper`: `family/setup` for the logistics tools. Without it they lose the helper's setup, with only a log warning.
+- `roles/secretmanager.secretAccessor` on each secret the service mounts, granted per secret, never project-wide. A new secret needs this grant before the deploy that mounts it.
+
+It needs no logging role (Cloud Run collects stdout and stderr itself). `dojo-zen-deployer` needs `roles/iam.serviceAccountUser` on this account, and also on the default compute account, because `--source` builds still run as that one.
 
 **Secret Manager (DAN-402 / DAN-414):** `DOJO_ACCESS_TOKEN` was rotated on 2026-11-20 and now lives only in Secret Manager secret `dojo-access-token`, mounted as an env var (`--update-secrets DOJO_ACCESS_TOKEN=dojo-access-token:latest`); the Keychain copy above is the old, revoked code. `CRON_SECRET`, `DOJO_PASSWORD`, `SMTP_PASS` and `GEMINI_API_KEY` are still plain env values on the service. `uv run python scripts/move_secrets_to_secret_manager.py` prints the plan (names only); `--apply` copies each value into secret `dojo-zen-<name>`, grants the runtime account access, and swaps all of them to `latest` secret references in one `gcloud run services replace`, so no revision runs without the access token. After that, rotate a secret with `gcloud secrets versions add` and a new revision; never `--env-vars-file`, which replaces every env var.
 

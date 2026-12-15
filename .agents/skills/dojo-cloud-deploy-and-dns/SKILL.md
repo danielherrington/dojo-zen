@@ -31,6 +31,7 @@ description: >-
      --source . \
      --region us-central1 \
      --project herrington-ai-site \
+     --service-account dojo-zen-run@herrington-ai-site.iam.gserviceaccount.com \
      --allow-unauthenticated \
      --memory 512Mi \
      --cpu 1 \
