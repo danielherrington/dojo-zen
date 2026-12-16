@@ -30,6 +30,13 @@ DEFAULT_HEADERS = {
 }
 
 
+# What the last session check learned. UNKNOWN covers timeouts, 5xx, rate limits and unreadable answers:
+# those say nothing about whether the sign-in is still good.
+SIGNED_IN = "signed_in"
+SIGNED_OUT = "signed_out"
+UNKNOWN = "unknown"
+
+
 class TwoFactorRequiredError(Exception):
     """Raised when ClassDojo requires a One-Time Code (OTC) 2FA verification."""
     def __init__(self, message: str = "Two-factor verification code required."):
@@ -46,6 +53,8 @@ class DojoClient:
             timeout=30.0,
             follow_redirects=True,
         )
+        self.session_status = UNKNOWN  # set by is_authenticated()
+        self._session_load_failed = False
         # Load cookies from Firestore (if in cloud) or local session file
         self.load_session()
 
@@ -83,6 +92,7 @@ class DojoClient:
                 if cookie_dict:
                     logger.debug(f"Loaded {len(cookie_dict)} cookies from Firestore")
         except Exception as e:
+            self._session_load_failed = True
             logger.warning(f"Could not check Firestore for session: {e}")
 
         if not cookie_dict and self.session_file and self.session_file.exists():
@@ -100,21 +110,29 @@ class DojoClient:
         return False
 
     def is_authenticated(self) -> bool:
-        """Check if current cookies provide a valid session."""
+        """Check if current cookies provide a valid session; ``session_status`` says why if not."""
+        self.session_status = self._check_session()
+        return self.session_status == SIGNED_IN
+
+    def _check_session(self) -> str:
         try:
             resp = self.client.get(LOGIN_URL)
-            if resp.status_code == 200:
-                data = resp.json()
-                return bool(
-                    data.get("id")
-                    or data.get("user")
-                    or data.get("currentUserId")
-                    or data.get("parent")
-                    or data.get("type") == "parent"
-                )
-            return False
+            if resp.status_code == 401:
+                # Without the saved cookies any check is refused, so that isn't an expired sign-in.
+                return UNKNOWN if self._session_load_failed else SIGNED_OUT
+            if resp.status_code != 200:
+                return UNKNOWN
+            data = resp.json()
+            signed_in = (
+                data.get("id")
+                or data.get("user")
+                or data.get("currentUserId")
+                or data.get("parent")
+                or data.get("type") == "parent"
+            )
+            return SIGNED_IN if signed_in else UNKNOWN
         except Exception:
-            return False
+            return UNKNOWN
 
     def login(
         self,

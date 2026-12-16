@@ -582,9 +582,16 @@ async def cron_check_alerts(
     try:
         from dojo.monitor import MessageMonitor
         client = DojoClient(session_file=settings.dojo_session_file)
-        if not client.is_authenticated():
+        from dojo.client import SIGNED_IN, SIGNED_OUT
+        from dojo.session_health import report_session
+        signed_in = client.is_authenticated()
+        report_session(db, settings, SIGNED_IN if signed_in else client.session_status)
+        if not signed_in and client.session_status == SIGNED_OUT:
             logger.warning("ClassDojo session is not authenticated; skipping API sync to prevent 2FA triggers.")
             return {"status": "skipped", "reason": "ClassDojo session not authenticated"}
+        if not signed_in:
+            logger.warning("Could not check the ClassDojo session (temporary error); skipping this sync.")
+            return {"status": "skipped", "reason": "ClassDojo session could not be checked"}
 
         monitor = MessageMonitor(settings=settings, db=db, client=client)
         alerts = monitor.check_once(send_email=True)
@@ -624,6 +631,7 @@ async def cron_daily_digest(
     try:
         # 1. Sync latest from ClassDojo if session is valid
         client = DojoClient(session_file=settings.dojo_session_file)
+        synced = False
         if client.is_authenticated():
             try:
                 sync_roster(client, db)
@@ -632,6 +640,7 @@ async def cron_daily_digest(
                 db.upsert_messages(client.get_messages())
                 db.upsert_events(client.get_events())
                 client.close()
+                synced = bool(feed)  # a failed feed request comes back empty; the real feed never is
             except Exception as e:
                 from dojo.usage_v1 import record_error
                 record_error(db, "classdojo_sync", "cron", e)
@@ -643,7 +652,7 @@ async def cron_daily_digest(
         from dojo.mailer import dispatch_daily_briefing
         from dojo.usage_v1 import record_call
         start = time.monotonic()
-        result = dispatch_daily_briefing(db=db, force=force)
+        result = dispatch_daily_briefing(db=db, force=force, from_saved_items=not synced)
         record_call(db, "daily_digest", "cron", (time.monotonic() - start) * 1000, zero=False)
         return {"status": "ok", "dispatch": result}
     except Exception as e:

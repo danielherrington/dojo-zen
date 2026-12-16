@@ -183,6 +183,23 @@ def collect_briefing_inputs(db: Any, feed_limit: int = 50, msg_limit: int = 30) 
     }
 
 
+def saved_items_note(feed_items: List[Dict[str, Any]], messages: List[Dict[str, Any]], ref_dt: datetime) -> str:
+    """Say that a briefing was built without a fresh ClassDojo sync, and how old its newest item is.
+
+    Calendar events don't count: their dates are when they happen, not when they were posted.
+    """
+    raw = [f.get("item_timestamp") for f in feed_items] + [m.get("message_timestamp") for m in messages]
+    posted = [dt for dt in map(parse_raw_datetime, raw) if dt and dt <= ref_dt]
+    note = "DojoZen couldn't read ClassDojo for this briefing, so it was built from saved items."
+    if not posted:
+        return note
+    newest = max(posted)
+    hours = int((ref_dt - newest).total_seconds() // 3600)
+    count, unit = (hours // 24, "day") if hours >= 48 else (hours, "hour")
+    age = f"{count} {unit}{'' if count == 1 else 's'} old" if count else "less than an hour old"
+    return f"{note} The newest one is from {newest.strftime('%A, %b %-d at %-I:%M %p')} ({age})."
+
+
 def evaluate_item_temporal_status(
     text: str,
     post_dt: Optional[datetime],
@@ -706,6 +723,7 @@ class Briefing(BaseModel):
     classroom_highlights: List[ClassroomHighlight] = Field(default_factory=list)
     raw_item_count: int = 0
     filtered_bloat_count: int = 0
+    saved_items_note: str = ""  # set when ClassDojo couldn't be read for this briefing (DAN-747)
 
     @property
     def active_action_items(self) -> List[ActionItem]:
@@ -1219,6 +1237,8 @@ class DigestEngine:
             lines.append(f"Students: {', '.join(briefing.children_names)}")
         lines.append("=" * 60)
         lines.append("")
+        if briefing.saved_items_note:
+            lines += [f"⚠️ {briefing.saved_items_note}", ""]
 
         if briefing.is_empty():
             lines.append("✅ All caught up for today! Nothing due today/tomorrow and no new updates in the last 24h.")
