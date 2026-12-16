@@ -142,15 +142,17 @@ app.add_middleware(SecurityHeadersMiddleware)
 WEB_DIR = Path(__file__).parent / "web"
 
 
-def _verify_cron_secret(authorization: Optional[str] = None, secret: Optional[str] = None) -> None:
-    """Verify bearer token or query secret matches CRON_SECRET (fails closed on Cloud Run if unset)."""
+def _verify_cron_secret(authorization: Optional[str] = None) -> None:
+    """Verify the ``Authorization: Bearer`` cron secret (fails closed on Cloud Run if unset).
+
+    Header only (DAN-692): a ``?secret=`` query string is written into Cloud Run request logs, as the
+    access code was before DAN-414.
+    """
     token = None
     if authorization:
         parts = authorization.split()
         if len(parts) == 2 and parts[0].lower() == "bearer":
             token = parts[1]
-    if not token and secret:
-        token = secret
 
     if not cron_token_is_valid(token, settings):
         raise HTTPException(status_code=401, detail="Unauthorized: invalid cron secret token.")
@@ -554,10 +556,9 @@ async def twilio_sms_webhook(
 @app.post("/api/cron/sync-school-email")
 async def cron_sync_school_email(
     authorization: Optional[str] = Header(None),
-    secret: Optional[str] = Query(None),
 ):
     """Cloud Scheduler: read-only sync of Lehrman's emails into dated school items (DAN-395)."""
-    _verify_cron_secret(authorization, secret)
+    _verify_cron_secret(authorization)
     from dojo import school_email
 
     if not school_email.gmail_configured():
@@ -574,10 +575,9 @@ async def cron_sync_school_email(
 @app.post("/api/cron/check-alerts")
 async def cron_check_alerts(
     authorization: Optional[str] = Header(None),
-    secret: Optional[str] = Query(None)
 ):
     """Webhook triggered by Cloud Scheduler (e.g. every 10 min) to scan for urgent alerts."""
-    _verify_cron_secret(authorization, secret)
+    _verify_cron_secret(authorization)
 
     try:
         from dojo.monitor import MessageMonitor
@@ -622,11 +622,10 @@ async def cron_check_alerts(
 @app.post("/api/cron/daily-digest")
 async def cron_daily_digest(
     authorization: Optional[str] = Header(None),
-    secret: Optional[str] = Query(None),
     force: bool = Query(False)
 ):
     """Webhook triggered by Cloud Scheduler (e.g. 7:00 AM daily) to send morning recap."""
-    _verify_cron_secret(authorization, secret)
+    _verify_cron_secret(authorization)
 
     try:
         # 1. Sync latest from ClassDojo if session is valid

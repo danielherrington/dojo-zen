@@ -183,7 +183,7 @@ def test_cron_fails_closed_without_secret(client, monkeypatch, cloud_run):
     else:
         monkeypatch.delenv("K_SERVICE", raising=False)
     monkeypatch.setattr(settings, "cron_secret", "")
-    res = client.post("/api/cron/check-alerts?secret=dojo-zen-cron-token")
+    res = client.post("/api/cron/check-alerts", headers={"Authorization": "Bearer dojo-zen-cron-token"})
     assert res.status_code == 401
     res = client.post("/api/cron/daily-digest", headers={"Authorization": "Bearer anything"})
     assert res.status_code == 401
@@ -191,7 +191,14 @@ def test_cron_fails_closed_without_secret(client, monkeypatch, cloud_run):
 
 def test_cron_old_default_secret_no_longer_works(client, monkeypatch):
     monkeypatch.setattr(settings, "cron_secret", "real-secret")
-    assert client.post("/api/cron/check-alerts?secret=dojo-zen-cron-token").status_code == 401
+    assert client.post("/api/cron/check-alerts", headers={"Authorization": "Bearer dojo-zen-cron-token"}).status_code == 401
+
+
+@pytest.mark.parametrize("path", ["/api/cron/check-alerts", "/api/cron/daily-digest", "/api/cron/sync-school-email"])
+def test_cron_secret_in_query_string_is_refused(client, monkeypatch, path):
+    """DAN-692: query strings land in Cloud Run request logs, so the right secret there still gets 401."""
+    monkeypatch.setattr(settings, "cron_secret", "real-secret")
+    assert client.post(f"{path}?secret=real-secret").status_code == 401
 
 
 def test_privacy_page_is_public_static_and_linked_from_login(locked, client):
