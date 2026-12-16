@@ -177,6 +177,32 @@ class Mailer:
         self._record_send(email_id, "alert", msg["Subject"], recipients, 1)
         return True
 
+    def send_owner_notice(self, subject: str, text: str) -> None:
+        """Plain-text email to the ClassDojo account owner only (DOJO_EMAIL), never the digest recipients."""
+        owner = self.settings.dojo_email.strip()
+        if not owner or re.search(r"[,;\s]", owner):
+            raise ValueError("DOJO_EMAIL must be one address to receive account notices.")
+        if not self.settings.smtp_host or not self.settings.smtp_user:
+            raise ValueError("SMTP configuration missing.")
+
+        msg = MIMEText(text, "plain", "utf-8")
+        msg["Subject"] = subject
+        msg["From"] = self.settings.email_from or self.settings.smtp_user
+        msg["To"] = owner
+
+        if self.settings.smtp_port == 465:
+            server = smtplib.SMTP_SSL(self.settings.smtp_host, self.settings.smtp_port, timeout=30)
+        else:
+            server = smtplib.SMTP(self.settings.smtp_host, self.settings.smtp_port, timeout=30)
+        try:
+            if self.settings.smtp_port != 465 and self.settings.smtp_use_tls:
+                server.starttls()
+            if self.settings.smtp_pass:
+                server.login(self.settings.smtp_user, self.settings.smtp_pass)
+            server.sendmail(self.settings.smtp_user, [owner], msg.as_string())
+        finally:
+            server.close()  # not quit(): an error after the mail is accepted must not look like a failed send
+
 
 def is_digest_window_allowed(ref_dt: Optional[Any] = None) -> tuple[bool, str]:
     """
@@ -208,12 +234,16 @@ def dispatch_daily_briefing(
     to_email: Optional[str] = None,
     dry_run: bool = False,
     ref_dt: Optional[Any] = None,
+    from_saved_items: bool = False,
 ) -> dict:
-    """Compile and dispatch daily briefing email, enforcing weekend quiet windows and quiet-day skipping unless forced."""
+    """Compile and dispatch daily briefing email, enforcing weekend quiet windows and quiet-day skipping unless forced.
+
+    ``from_saved_items``: ClassDojo couldn't be read just now, so the briefing says how old its items are.
+    """
     from datetime import datetime, timedelta
     from dojo.config import settings as default_settings
     from dojo.tz import family_now, family_tz, to_family_tz
-    from dojo.digest import DigestEngine, collect_briefing_inputs, parse_raw_datetime
+    from dojo.digest import DigestEngine, collect_briefing_inputs, parse_raw_datetime, saved_items_note
 
     s = settings or default_settings
     effective_ref = to_family_tz(ref_dt, naive_tz=family_tz()) if isinstance(ref_dt, datetime) else family_now()
@@ -257,6 +287,9 @@ def dispatch_daily_briefing(
         daily_focus=True,
         respect_digested=True,
     )
+
+    if from_saved_items:
+        briefing.saved_items_note = saved_items_note(feed_items, messages, effective_ref)
 
     u_feed_ids = [str(f["id"]) for f in undigested.get("feed_items", []) if f.get("id")]
     u_msg_ids = [str(m["id"]) for m in undigested.get("messages", []) if m.get("id")]

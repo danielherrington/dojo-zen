@@ -655,3 +655,16 @@ class FirestoreDojoDatabase:
             data = doc.to_dict()
             return data.get("cookies")
         return None
+
+    def get_session_outage(self) -> Optional[Dict[str, Any]]:
+        """The open ClassDojo sign-in outage as {since, notified}, or None."""
+        doc = self.config_col.document("session_outage").get()
+        data = (doc.to_dict() or {}) if doc.exists else {}
+        return {"since": data["since"], "notified": bool(data.get("notified"))} if data.get("since") else None
+
+    def save_session_outage(self, outage: Optional[Dict[str, Any]]) -> None:
+        """Store the open outage, or None to close it."""
+        outage = outage or {"since": None, "notified": False}
+        self.config_col.document("session_outage").set({
+            "since": outage["since"], "notified": bool(outage["notified"]), "updated_at": utc_now_iso(),
+        })

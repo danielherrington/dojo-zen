@@ -69,6 +69,7 @@ It connects directly to ClassDojo's internal web REST APIs, strips out promotion
 │   ├── qa.py                        # Grounded natural-language Q&A engine (DojoQA)
 │   ├── alert_evaluator.py           # Urgency classifier (IMMEDIATE vs ROUTINE vs BLOAT)
 │   ├── monitor.py                   # Real-time alert monitor (MessageMonitor)
+│   ├── session_health.py            # One email when the ClassDojo sign-in expires, one when it's back
 │   ├── mailer.py                    # Jinja2 HTML + plain text SMTP dispatcher
 │   ├── mcp_server.py                # MCP server (8 tools, 4 resources, 2 prompts)
 │   ├── server.py                    # FastAPI app mounting Web UI, REST API, and /mcp
@@ -180,6 +181,10 @@ curl -s -X POST https://dojo.herrington.ai/api/sync | python3 -m json.tool
 - **Custom Domain (`dojo.herrington.ai`) DNS Issues**:
   - Check DNS record via `python3 scripts/cloudflare_dns.py list` (requires `CLOUDFLARE_API_TOKEN` or `~/.cloudflare/token`).
   - Ensure `dojo.herrington.ai` is a `CNAME` pointing to `ghs.googlehosted.com` with `proxied=false`.
+- **Sign-in outage emails (DAN-747)**:
+  - When ClassDojo answers `401` to the saved session, `/api/cron/check-alerts` emails `DOJO_EMAIL` (the account owner only) once, and once more when a check works again ([`session_health.py`](src/dojo/session_health.py)). The open outage is stored in `dojo_config/session_outage` (`session_outage` table in SQLite).
+  - Timeouts, 5xx and other unclear answers neither open nor close an outage. A message that fails to send is retried on the next check. Nothing signs in automatically.
+  - When the daily briefing can't sync first, it says it was built from saved items and how old the newest one is.
 
 ---
 

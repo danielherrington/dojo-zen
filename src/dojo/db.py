@@ -175,6 +175,14 @@ class DojoDatabase:
                     fetched_at TEXT NOT NULL
                 )
             """)
+            # The open ClassDojo sign-in outage, if any (DAN-747): at most one row.
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS session_outage (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    since TEXT NOT NULL,
+                    notified INTEGER NOT NULL DEFAULT 0
+                )
+            """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_school_items_date ON school_items(source, date)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_email_sends_sent_at ON email_sends(sent_at)")
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_email_events_email ON email_events(email_id)")
@@ -754,6 +762,22 @@ class DojoDatabase:
 
     def load_session(self) -> Optional[Dict[str, str]]:
         return None
+
+    def get_session_outage(self) -> Optional[Dict[str, Any]]:
+        """The open ClassDojo sign-in outage as {since, notified}, or None."""
+        with self.get_connection() as conn:
+            row = conn.execute("SELECT since, notified FROM session_outage WHERE id = 1").fetchone()
+        return {"since": row["since"], "notified": bool(row["notified"])} if row else None
+
+    def save_session_outage(self, outage: Optional[Dict[str, Any]]) -> None:
+        """Store the open outage, or None to close it."""
+        with self.get_connection() as conn:
+            if outage is None:
+                conn.execute("DELETE FROM session_outage")
+            else:
+                conn.execute("INSERT OR REPLACE INTO session_outage (id, since, notified) VALUES (1, ?, ?)",
+                             (outage["since"], int(bool(outage["notified"]))))
+            conn.commit()
 
 
 def get_database(force_sqlite: bool = False):
