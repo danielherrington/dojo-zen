@@ -221,7 +221,86 @@ def test_analyze_feed_attachments_handles_videos_and_files():
         assert results[0]["image_url"] == "https://svideos.classdojo.com/movie_poster.jpg"
 
         # Verify download was called with the JPEG thumbnail, NOT the .mp4 video!
-        mock_dl.assert_called_once_with("https://svideos.classdojo.com/movie_poster.jpg", cookies=None)
+        mock_dl.assert_called_once_with("https://svideos.classdojo.com/movie_poster.jpg")
         mock_analyze.assert_called_once()
         assert mock_analyze.call_args[1]["mime_type"] == "image/jpeg"
 
+
+
+# --- DAN-698: no ClassDojo session on media fetches, ClassDojo CDN hosts only, no off-host redirects ---
+
+import inspect
+
+import httpx
+import pytest
+
+from dojo import vision
+
+CDN = "https://sphotos.classdojo.com/dojophotos-final/a/flyer.jpg?Policy=p&Signature=s"
+
+
+class FakeNet:
+    """Stands in for httpx.get: answers from a {url: (status, headers, body)} map and records calls."""
+
+    def __init__(self, routes):
+        self.routes, self.calls = routes, []
+
+    def __call__(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        status, headers, body = self.routes[url]
+        return httpx.Response(status, headers=headers, content=body, request=httpx.Request("GET", url))
+
+
+@pytest.fixture
+def net(monkeypatch):
+    def install(routes):
+        fake = FakeNet(routes)
+        monkeypatch.setattr(vision.httpx, "get", fake)
+        return fake
+    return install
+
+
+@pytest.mark.parametrize("url", [
+    "https://evil.example.test/x.jpg",
+    "http://sphotos.classdojo.com/x.jpg",          # not https
+    "https://classdojo.com.evil.example.test/x.jpg",
+    "https://evilclassdojo.com/x.jpg",
+    "file:///etc/passwd",
+    "not a url",
+])
+def test_download_refuses_hosts_outside_the_classdojo_cdn(net, url):
+    fake = net({})
+    assert vision.download_image(url) is None
+    assert fake.calls == []  # never even requested
+
+
+def test_download_sends_no_cookies_and_returns_cdn_bytes(net):
+    fake = net({CDN: (200, {}, b"\xff\xd8jpeg")})
+    assert vision.download_image(CDN) == b"\xff\xd8jpeg"
+    (url, kwargs), = fake.calls
+    assert "cookies" not in kwargs and "cookie" not in {k.lower() for k in kwargs.get("headers", {})}
+    assert kwargs["follow_redirects"] is False
+
+
+def test_download_follows_redirects_only_within_classdojo(net):
+    other = "https://cdn2.classdojo.com/flyer.jpg"
+    fake = net({CDN: (302, {"location": other}, b""), other: (200, {}, b"img")})
+    assert vision.download_image(CDN) == b"img"
+    assert [u for u, _ in fake.calls] == [CDN, other]
+
+
+def test_download_stops_at_a_redirect_off_classdojo(net):
+    fake = net({CDN: (302, {"location": "https://collector.example.test/steal"}, b"")})
+    assert vision.download_image(CDN) is None
+    assert [u for u, _ in fake.calls] == [CDN]
+
+
+def test_download_gives_up_on_redirect_loops(net):
+    fake = net({CDN: (302, {"location": CDN}, b"")})
+    assert vision.download_image(CDN) is None
+    assert len(fake.calls) == vision.MAX_REDIRECTS + 1
+
+
+def test_ocr_entry_points_no_longer_take_session_cookies():
+    assert "cookies" not in inspect.signature(vision.download_image).parameters
+    assert "cookies" not in inspect.signature(vision.analyze_feed_attachments).parameters
