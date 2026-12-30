@@ -49,23 +49,53 @@ Respond ONLY with a valid JSON object matching this exact schema:
 If the image is just a casual photo of students/classroom with no meaningful instructional text, set has_text to false, full_text to "", dates to [], action_items to [], and summary to a brief visual description (e.g. "Students working at math stations")."""
 
 
-def download_image(url: str, cookies: Optional[Dict[str, str]] = None, timeout: float = 20.0) -> Optional[bytes]:
-    """Download image attachment bytes from a URL."""
+# Attachment media comes from ClassDojo's signed CDN links (sphotos/svideos/sfiles.classdojo.com),
+# which need no cookies. Only these hosts are fetched, and every redirect hop is checked again (DAN-698).
+MEDIA_HOST_SUFFIX = "classdojo.com"
+MAX_REDIRECTS = 3
+
+
+def is_allowed_media_url(url: str) -> bool:
+    """True only for https URLs on classdojo.com or one of its subdomains."""
     try:
-        headers = {
-            "User-Agent": (
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/128.0.0.0 Safari/537.36"
-            )
-        }
-        resp = httpx.get(url, headers=headers, cookies=cookies, timeout=timeout, follow_redirects=True)
-        if resp.status_code == 200:
-            return resp.content
-        logger.warning(f"Failed to download image {url[:60]}: status {resp.status_code}")
+        parsed = httpx.URL(url)
+    except Exception:
+        return False
+    host = (parsed.host or "").lower().rstrip(".")
+    return parsed.scheme == "https" and (host == MEDIA_HOST_SUFFIX or host.endswith("." + MEDIA_HOST_SUFFIX))
+
+
+def download_image(url: str, timeout: float = 20.0) -> Optional[bytes]:
+    """Download attachment image bytes from ClassDojo's media CDN.
+
+    Never sends the ClassDojo session: a teacher-posted attachment (or a redirect from one) could
+    point anywhere, and those cookies are the parent login. Redirects are followed by hand so each
+    hop has to pass the same host check.
+    """
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/128.0.0.0 Safari/537.36"
+        )
+    }
+    try:
+        for _ in range(MAX_REDIRECTS + 1):
+            if not is_allowed_media_url(url):
+                logger.warning("Skipped attachment download from a host outside ClassDojo's media CDN.")
+                return None
+            resp = httpx.get(url, headers=headers, timeout=timeout, follow_redirects=False)
+            if resp.is_redirect:
+                url = str(resp.url.join(resp.headers.get("location", "")))
+                continue
+            if resp.status_code == 200:
+                return resp.content
+            logger.warning(f"Failed to download image {url[:60]}: status {resp.status_code}")
+            return None
+        logger.warning("Too many redirects downloading an attachment image.")
         return None
     except Exception as e:
-        logger.warning(f"Error downloading image attachment: {e}")
+        logger.warning(f"Error downloading image attachment: {type(e).__name__}")
         return None
 
 
@@ -152,7 +182,6 @@ def analyze_image_bytes(
 
 def analyze_feed_attachments(
     item: Dict[str, Any],
-    cookies: Optional[Dict[str, str]] = None,
     api_key: Optional[str] = None
 ) -> List[Dict[str, Any]]:
     """Download and analyze all image attachments for a given feed post."""
@@ -187,7 +216,7 @@ def analyze_feed_attachments(
                 continue
             target_url = thumb
 
-        img_bytes = download_image(target_url, cookies=cookies)
+        img_bytes = download_image(target_url)
         if not img_bytes:
             continue
 

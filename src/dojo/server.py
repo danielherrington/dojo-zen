@@ -428,10 +428,8 @@ async def analyze_single_feed_item(item_id: str):
     if not item:
         raise HTTPException(status_code=404, detail="Feed item not found")
 
-    client = DojoClient(session_file=settings.dojo_session_file)
-    cookies = {c.name: c.value for c in client.client.cookies.jar}
-
-    ocr_results = analyze_feed_attachments(item, cookies=cookies)
+    # No ClassDojo session cookies: the media links are signed URLs (DAN-698).
+    ocr_results = analyze_feed_attachments(item)
     if ocr_results:
         db.update_item_ocr(item_id, ocr_results)
     return {"item_id": item_id, "ocr_results": ocr_results}
