@@ -2,8 +2,8 @@
 name: dojo-mcp-and-web-portal
 description: >-
   Guides the Dojo Zen FastAPI Web Portal (src/dojo/server.py, src/dojo/web/index.html),
-  remote Streamable HTTP & local stdio MCP server (src/dojo/mcp_server.py), grounded
-  classroom Q&A engine (src/dojo/qa.py), and Twilio SMS webhook (src/dojo/sms.py).
+  remote Streamable HTTP & local stdio MCP server (src/dojo/mcp_server.py), and grounded
+  classroom Q&A engine (src/dojo/qa.py).
   Use when adding or modifying MCP tools/resources, web endpoints, UI tabs, or Q&A search.
 ---
 
@@ -15,7 +15,6 @@ description: >-
 1. **Family Web Portal** (`GET /`, `GET /api/briefing`, `GET /api/feed`, `GET /api/feed/{item_id}`, `POST /api/ask`, `POST /api/sync`, `GET /api/status`)
 2. **Remote Streamable HTTP MCP Server** (`POST/GET /mcp`)
 3. **Cloud Scheduler Cron Webhooks** (`POST /api/cron/check-alerts`, `POST /api/cron/daily-digest`)
-4. **Twilio SMS / WhatsApp Webhook** (`POST /api/sms/webhook`)
 
 ## Streamable HTTP MCP Architecture (`src/dojo/mcp_server.py` & `src/dojo/server.py`)
 

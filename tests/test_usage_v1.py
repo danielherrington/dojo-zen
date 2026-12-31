@@ -92,7 +92,6 @@ def test_actor_hash_is_salted_and_never_raw():
     ("portal_view", None, "web"),
     ("ask", None, "web"),
     ("api", None, "web"),
-    ("sms", "TwilioProxy/1.1", "sms"),
 ])
 def test_v1_channel(channel, ua, expected):
     assert usage_v1.v1_channel(channel, ua) == expected

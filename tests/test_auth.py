@@ -1,9 +1,9 @@
-"""Access control for portal, /api/*, /mcp, Twilio webhook and cron (DAN-166)."""
+"""Access control for portal, /api/*, /mcp and cron (DAN-166)."""
 
 import pytest
 from fastapi.testclient import TestClient
 
-from dojo.auth import safe_next, twilio_signature
+from dojo.auth import safe_next
 from dojo.config import settings
 from dojo.server import app
 
@@ -133,45 +133,6 @@ def test_auth_off_by_default_keeps_everything_open(client, monkeypatch):
 def test_guard_passthrough_when_auth_off(guarded, monkeypatch):
     monkeypatch.setattr(settings, "require_auth", False)
     assert guarded.post("/mcp", json=MCP_INIT).status_code == 200
-
-
-# --- Twilio signature ---
-
-SMS_FORM = {"From": "+13015550100", "Body": "homework?", "To": "+13015559999", "MessageSid": "SM1"}
-
-
-@pytest.fixture
-def twilio(monkeypatch):
-    monkeypatch.setattr(settings, "twilio_auth_token", "twilio-secret")
-    monkeypatch.setattr(settings, "family_phone_numbers", "+13015550100")
-    monkeypatch.setattr(settings, "app_base_url", "https://dojo.example.test")
-
-
-def test_twilio_signature_known_vector():
-    # Example from Twilio's request-validation docs.
-    params = {"CallSid": "CA1234567890ABCDE", "Caller": "+12349013030", "Digits": "1234",
-              "From": "+12349013030", "To": "+18005551212"}
-    sig = twilio_signature("12345", "https://mycompany.com/myapp.php?foo=1&bar=2", params)
-    assert sig == "0/KCTR6DLpKmkAf8muzZqo1nDgQ="
-
-
-def test_sms_valid_signature_accepted(client, locked, twilio):
-    sig = twilio_signature("twilio-secret", "https://dojo.example.test/api/sms/webhook", SMS_FORM)
-    res = client.post("/api/sms/webhook", data=SMS_FORM, headers={"X-Twilio-Signature": sig})
-    assert res.status_code == 200
-    assert "<Response>" in res.text
-
-
-def test_sms_spoofed_whitelisted_number_rejected(client, locked, twilio):
-    res = client.post("/api/sms/webhook", data=SMS_FORM)
-    assert res.status_code == 403
-    res = client.post("/api/sms/webhook", data=SMS_FORM, headers={"X-Twilio-Signature": "forged="})
-    assert res.status_code == 403
-
-
-def test_sms_unsigned_allowed_while_auth_off(client, twilio, monkeypatch):
-    monkeypatch.setattr(settings, "require_auth", False)
-    assert client.post("/api/sms/webhook", data=SMS_FORM).status_code == 200
 
 
 # --- Cron secret ---

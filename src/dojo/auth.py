@@ -1,4 +1,4 @@
-"""Access control for the family portal, REST API, remote MCP endpoint and inbound webhooks (DAN-166).
+"""Access control for the family portal, REST API, remote MCP endpoint and cron webhooks (DAN-166).
 
 Rollout model: everything here is inert until ``REQUIRE_AUTH=true`` is set, so merging and
 auto-deploying never locks out existing MCP clients. Once enabled:
@@ -9,18 +9,15 @@ auto-deploying never locks out existing MCP clients. Once enabled:
 * Or, with Google sign-in set up (DAN-637), a signed ``__session`` cookie from ``/auth/google`` or an
   MCP OAuth access token for an allowlisted Google account (see ``dojo.google_auth``).
 * ``/`` redirects to ``/login`` without a valid session.
-* The Twilio webhook must carry a valid ``X-Twilio-Signature``.
 
 The cookie is named ``__session`` because Firebase Hosting strips every other cookie before
 forwarding requests to Cloud Run.
 """
 
-import base64
-import hashlib
 import hmac
 import logging
 import os
-from typing import Iterable, List, Mapping, Optional
+from typing import List, Optional
 from urllib.parse import quote
 
 from starlette.responses import JSONResponse, RedirectResponse
@@ -34,7 +31,7 @@ logger = logging.getLogger(__name__)
 SESSION_COOKIE = "__session"
 
 # Paths that never need the access token (they have their own auth or expose nothing private).
-PUBLIC_PATHS = {"/login", "/logout", "/api/status", "/api/sms/webhook", "/favicon.ico"}
+PUBLIC_PATHS = {"/login", "/logout", "/api/status", "/favicon.ico"}
 PUBLIC_PREFIXES = ("/api/cron/",)
 
 
@@ -143,29 +140,6 @@ class AccessGuardMiddleware:
                 headers={"WWW-Authenticate": _www_authenticate(self.settings)},
             )
         await response(scope, receive, send)
-
-
-# --- Twilio webhook signature (https://www.twilio.com/docs/usage/security#validating-requests) ---
-
-def twilio_signature(auth_token: str, url: str, params: Mapping[str, str]) -> str:
-    payload = url + "".join(f"{k}{params[k]}" for k in sorted(params))
-    digest = hmac.new(auth_token.encode(), payload.encode(), hashlib.sha1).digest()
-    return base64.b64encode(digest).decode()
-
-
-def twilio_request_is_valid(
-    auth_token: str,
-    signature: Optional[str],
-    candidate_urls: Iterable[str],
-    params: Mapping[str, str],
-) -> bool:
-    """True if the signature matches any URL Twilio may have been configured to call."""
-    if not auth_token or not signature:
-        return False
-    return any(
-        hmac.compare_digest(twilio_signature(auth_token, url, params), signature)
-        for url in dict.fromkeys(candidate_urls)
-    )
 
 
 # --- Cron secret ---

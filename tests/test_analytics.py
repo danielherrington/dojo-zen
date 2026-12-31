@@ -234,7 +234,6 @@ def test_api_analytics_endpoint(server_client, db):
     ("POST", "/mcp", "mcp"),
     ("GET", "/mcp", None),  # SSE stream, not a call
     ("POST", "/api/ask", "ask"),
-    ("POST", "/api/sms/webhook", "sms"),
     ("GET", "/api/feed", "api"),
     ("GET", "/api/status", None),
     ("POST", "/api/cron/check-alerts", None),
