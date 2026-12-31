@@ -6,7 +6,7 @@ Three pieces:
   rewritten to ``/t/c/{email_id}?u=<path>`` and a 1x1 pixel ``/t/o/{email_id}.gif`` is appended. The
   tracking endpoints live in :mod:`dojo.server`; they record an event and never expose data.
 * **Usage counters** – :class:`UsageMiddleware` bumps one daily counter per channel (portal view, API,
-  Ask, MCP, SMS). No IPs, user-agents or query strings are stored.
+  Ask, MCP). No IPs, user-agents or query strings are stored.
 * **Summary** – :func:`summarize` turns the raw sends/events/counters into open rates, click rates,
   time-to-open, opens by hour (family timezone) and daily usage.
 
@@ -188,8 +188,6 @@ def usage_channel(method: str, path: str) -> Optional[str]:
         return "mcp" if method == "POST" else None
     if path == "/api/ask":
         return "ask"
-    if path == "/api/sms/webhook":
-        return "sms"
     if path.startswith("/api/") and not path.startswith(("/api/cron/", "/api/analytics")) and path != "/api/status":
         return "api"
     return None

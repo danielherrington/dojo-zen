@@ -17,7 +17,6 @@ It connects directly to ClassDojo's internal web REST APIs, strips out promotion
 2. **Real-Time Emergency Alerts** (polled every 10 minutes via Cloud Scheduler; immediate high-priority email only for true emergencies)
 3. **Mobile-Friendly Family Web Portal** (`https://dojo.herrington.ai`) with grounded Q&A, live briefing, and searchable unified feed
 4. **Remote & Local Model Context Protocol (MCP) Server** (`https://dojo.herrington.ai/mcp` over Streamable HTTP + local `stdio`)
-5. **Twilio SMS / WhatsApp Webhook** (`POST /api/sms/webhook`)
 
 ---
 
@@ -47,7 +46,7 @@ It connects directly to ClassDojo's internal web REST APIs, strips out promotion
 ├── .agents/skills/                  # 9 portable skills checked into Git for Cloud Projects
 │   ├── classdojo-api-and-sync/      # ClassDojo REST endpoints, Class Updates, Firestore sync
 │   ├── dojo-digest-and-vision/      # Temporal contextualization, line-by-line parsing, Gemini OCR
-│   ├── dojo-mcp-and-web-portal/     # FastAPI web portal, /mcp Streamable HTTP, Q&A, SMS
+│   ├── dojo-mcp-and-web-portal/     # FastAPI web portal, /mcp Streamable HTTP, Q&A
 │   ├── dojo-cloud-deploy-and-dns/   # Cloud Run deploy, Firebase Hosting, Cloudflare DNS
 │   ├── firebase-firestore/          # Firestore Standard/Enterprise SDK & indexing reference
 │   ├── firebase-hosting-basics/     # Firebase Hosting rewrites & custom domain reference
@@ -73,7 +72,6 @@ It connects directly to ClassDojo's internal web REST APIs, strips out promotion
 │   ├── mailer.py                    # Jinja2 HTML + plain text SMTP dispatcher
 │   ├── mcp_server.py                # MCP server (8 tools, 4 resources, 2 prompts)
 │   ├── server.py                    # FastAPI app mounting Web UI, REST API, and /mcp
-│   ├── sms.py                       # Twilio SMS/WhatsApp webhook handler
 │   ├── cli.py                       # CLI entrypoints (login, sync, recap, run, serve, mcp, etc.)
 │   ├── templates/                   # Jinja2 email templates (email_digest.html, email_alert.html)
 │   └── web/index.html               # Mobile-friendly SPA (Ask Dojo, Today's Briefing, Class Feed)
@@ -198,7 +196,6 @@ curl -s -X POST https://dojo.herrington.ai/api/sync | python3 -m json.tool
 | `/api/*` data endpoints | `Authorization: Bearer $DOJO_ACCESS_TOKEN` or the `__session` cookie |
 | `/mcp` | Bearer header or the cookie. Never `?access_token=`: URLs are stored in request logs (DAN-414) |
 | `/api/status` | Public (counts only) |
-| `/api/sms/webhook` | Valid `X-Twilio-Signature` (HMAC-SHA1 with `TWILIO_AUTH_TOKEN`); unsigned requests are logged and still allowed while `REQUIRE_AUTH` is off |
 | `/t/o/*`, `/t/c/*` | Public email open pixel and click redirect (DAN-200): they take only random 32-hex email ids, store no IPs or user-agents, return no data, and redirect only to same-site paths |
 | `/api/cron/*` | `CRON_SECRET` always; there's no built-in default, and an empty secret rejects every call |
 
@@ -224,11 +221,11 @@ It needs no logging role (Cloud Run collects stdout and stderr itself). `dojo-ze
 
 **Secret Manager (DAN-402 / DAN-414):** `DOJO_ACCESS_TOKEN` was rotated on 2026-11-20 and now lives only in Secret Manager secret `dojo-access-token`, mounted as an env var (`--update-secrets DOJO_ACCESS_TOKEN=dojo-access-token:latest`); the Keychain copy above is the old, revoked code. `CRON_SECRET`, `DOJO_PASSWORD`, `SMTP_PASS` and `GEMINI_API_KEY` are still plain env values on the service. `uv run python scripts/move_secrets_to_secret_manager.py` prints the plan (names only); `--apply` copies each value into secret `dojo-zen-<name>`, grants the runtime account access, and swaps all of them to `latest` secret references in one `gcloud run services replace`, so no revision runs without the access token. After that, rotate a secret with `gcloud secrets versions add` and a new revision; never `--env-vars-file`, which replaces every env var.
 
-**Personal settings (DAN-699):** the same script also covers `FAMILY_PHONE_NUMBERS`, `EMAIL_TO`, `EMAIL_FROM`, `DOJO_EMAIL`, `SMTP_USER` and `FAMILY_SCHOOLS`, as secrets `dojo-zen-<name>`. Never set them with `--update-env-vars`. Once they're moved, change one (for example the digest recipients) with `gcloud secrets versions add dojo-zen-email-to --data-file=-`, then deploy a new revision.
+**Personal settings (DAN-699):** the same script also covers `EMAIL_TO`, `EMAIL_FROM`, `DOJO_EMAIL`, `SMTP_USER` and `FAMILY_SCHOOLS`, as secrets `dojo-zen-<name>`. Never set them with `--update-env-vars`. Once they're moved, change one (for example the digest recipients) with `gcloud secrets versions add dojo-zen-email-to --data-file=-`, then deploy a new revision.
 
 `DOJO_ACCESS_TOKEN` can hold several comma-separated tokens (for example one per family member or MCP client), so a single token can be revoked.
 
-**Rollout:** (1) set `DOJO_ACCESS_TOKEN`, `TWILIO_AUTH_TOKEN` and `CRON_SECRET` on the `dojo-zen` service; (2) add the bearer header to MCP clients:
+**Rollout:** (1) set `DOJO_ACCESS_TOKEN` and `CRON_SECRET` on the `dojo-zen` service; (2) add the bearer header to MCP clients:
 ```json
 { "mcpServers": { "dojo-zen": { "url": "https://dojo.herrington.ai/mcp",
   "headers": { "Authorization": "Bearer <DOJO_ACCESS_TOKEN>" } } } }
@@ -241,7 +238,7 @@ It needs no logging role (Cloud Run collects stdout and stderr itself). `dojo-ze
 [`src/dojo/analytics.py`](src/dojo/analytics.py) adds best-effort analytics. A failure to record never blocks an email or a request.
 
 - **Email opens and clicks.** Each briefing and alert sent through `Mailer(settings, db=...)` gets a random `email_id`. Portal links are rewritten to `/t/c/{id}?u=<path>`, and a 1×1 pixel `/t/o/{id}.gif` is appended. Each send is logged in `email_sends` / `dojo_email_sends`, and each open or click in `email_events` / `dojo_email_events`.
-- **Usage patterns.** `UsageMiddleware` keeps one counter per channel per family-timezone day in `usage_daily` / `dojo_usage/{YYYY-MM-DD}`. The channels are `portal_view`, `api`, `ask`, `mcp` (POST calls) and `sms`. Requests rejected with a 4xx/5xx aren't counted.
+- **Usage patterns.** `UsageMiddleware` keeps one counter per channel per family-timezone day in `usage_daily` / `dojo_usage/{YYYY-MM-DD}`. The channels are `portal_view`, `api`, `ask` and `mcp` (POST calls). Requests rejected with a 4xx/5xx aren't counted.
 - **Summary.** `GET /api/analytics?days=30` (token-gated under `/api/*`) returns open and click rates by kind, median minutes to first open, opens by hour, top click targets, and daily usage by channel.
 - **Kill switches.** `EMAIL_TRACKING=false` and `USAGE_ANALYTICS=false`.
 - **Limits.**
@@ -293,7 +290,7 @@ gcloud firestore fields ttls list --project=herrington-ai-site
   - One JSON line per event on stdout, which Cloud Logging stores as `jsonPayload.schema="herrington.usage.v1"`, with `app=dojo-zen`.
   - `env` is `prod` on Cloud Run, `dev` locally and `test` under pytest; `ANALYTICS_ENV` overrides it.
   - Events emitted:
-    - `feature_used`, per counted request: channel `web` / `mcp:<claude|cursor|…>` / `sms`, feature = DAN-200 channel.
+    - `feature_used`, per counted request: channel `web` / `mcp:<claude|cursor|…>`, feature = DAN-200 channel.
     - `funnel_step` for the `alert` and `digest` funnels.
     - `triage`, channel `cron`.
 - **Actor.** HMAC-SHA256(`ANALYTICS_SALT`, access token), first 16 hex. It's omitted when no salt is set. Email events never have an actor.

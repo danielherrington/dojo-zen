@@ -15,7 +15,7 @@ An autonomous parental assistant that monitors ClassDojo via direct REST API, st
   - 🌟 **Today's Classroom Highlights**: Clean summaries of new (<24h) classroom activities without stale or historical feed noise.
 - **Gemini Multimodal Flyer OCR**: Scans attached school flyers and images (`dojo analyze-images`) to extract embedded dates and action items.
 - **Intelligent Real-Time Alerting**: Analyzes incoming messages so emergencies (illness/nurse visits, same-day bus delays, urgent calls requested) trigger an immediate priority email while routine posts wait for the morning recap.
-- **Family Web Portal & Q&A Assistant**: Mobile-friendly FastAPI portal (`dojo serve`, live at `https://dojo.herrington.ai`) with grounded natural-language Q&A and Twilio SMS/WhatsApp webhook support (`/api/sms/webhook`).
+- **Family Web Portal & Q&A Assistant**: Mobile-friendly FastAPI portal (`dojo serve`, live at `https://dojo.herrington.ai`) with grounded natural-language Q&A.
 - **Model Context Protocol (MCP) Server**: Exposes classroom announcements, action items, upcoming dates, and grounded Q&A over both remote Streamable HTTP (`/mcp`) and local `stdio` (`dojo mcp`).
 - **Dual Storage Parity**: Uses local SQLite (`data/dojo.db`) for CLI/local development and Google Cloud Firestore (`USE_FIRESTORE=true`) in Cloud Run production.
 
@@ -105,7 +105,7 @@ uv run dojo recap --send-email
 DojoZen follows the herrington.usage.v1 analytics standard (DAN-200, DAN-205, DAN-233). It collects **aggregates and random ids only**:
 
 - **Email funnels.** A random 32-hex id per briefing or alert lets us count sent → opened → clicked. Opens come from a 1×1 pixel and clicks from a same-site redirect. No addresses, subjects or IPs are stored, and opens are labelled only `gmail_proxy` / `other`.
-- **Usage.** Daily request counts per channel: portal, API, Ask, MCP, SMS.
+- **Usage.** Daily request counts per channel: portal, API, Ask, MCP.
 - **Alert triage.** Daily counts of which triage category fired (health, logistics, …) and which false-alarm guard (negation, policy reminder, paperwork) suppressed a keyword. **Message text is never stored or logged.**
 - **Per-feature calls (DAN-284).** Daily counts per MCP tool, Ask and cron job: calls, errors (exception class name only, never the message), zero results, and duration buckets for p50/p95. When a search or Ask finds nothing, it counts up to 6 normalised words from the query. Stopwords, numbers, emails, capitalised words and the children's names are dropped, and the report shows a word only once it reaches 3 uses. Query text never goes into an event line.
 - **Refused requests (DAN-526).** Daily counts of 401/403 responses per channel, so a client locked out after a code rotation shows up in the report. The event carries only the client family (for example `mcp:cursor`) and the status, never the presented code or an IP.

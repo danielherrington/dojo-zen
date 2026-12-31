@@ -42,7 +42,6 @@ SECRET_ENV = [
     "SMTP_PASS",
     "GEMINI_API_KEY",
     # Personal details, not credentials (DAN-699): anyone who can view the service could read them.
-    "FAMILY_PHONE_NUMBERS",
     "EMAIL_TO",
     "EMAIL_FROM",  # its address is the SMTP_USER address
     "DOJO_EMAIL",

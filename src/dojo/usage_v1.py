@@ -68,8 +68,6 @@ def v1_channel(usage_channel: str, user_agent: Optional[str] = None) -> str:
     """Map a DAN-200 usage channel onto the standard's channel names."""
     if usage_channel == "mcp":
         return f"mcp:{mcp_client_family(user_agent)}"
-    if usage_channel == "sms":
-        return "sms"
     return "web"
 
 

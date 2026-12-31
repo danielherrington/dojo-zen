@@ -132,3 +132,13 @@ def test_api_status_reuses_stats_for_a_few_minutes(client, monkeypatch):
     clock[0] += 1
     assert client.get("/api/status").json()["stats"] == {"feed_total": 2}
     assert len(calls) == 2
+
+
+def test_sms_webhook_returns_404(client, monkeypatch):
+    """DAN-700: the removed /api/sms/webhook route must return 404."""
+    from dojo.config import settings
+
+    assert client.post("/api/sms/webhook", data={"From": "+13015550100", "Body": "homework?"}).status_code == 404
+    monkeypatch.setattr(settings, "require_auth", True)
+    monkeypatch.setattr(settings, "dojo_access_token", "test-token")
+    assert client.post("/api/sms/webhook", headers={"Authorization": "Bearer test-token"}).status_code == 404

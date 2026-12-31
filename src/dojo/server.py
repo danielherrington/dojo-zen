@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 from fastapi import FastAPI, Form, Header, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -21,7 +21,6 @@ from dojo.auth import (
     is_cloud_run,
     safe_next,
     token_is_valid,
-    twilio_request_is_valid,
 )
 from dojo.analytics import (
     EVENT_CLICK,
@@ -497,56 +496,6 @@ async def mcp_catalog():
     """Tool-catalog metadata for this MCP server (DAN-251 / DAN-244). Public: describes, never returns data."""
     from dojo.logistics import catalog_entry
     return catalog_entry(db)
-
-
-# --- Twilio SMS / WhatsApp / RCS Inbound Webhook ---
-
-def _twilio_candidate_urls(request: Request) -> List[str]:
-    """URLs Twilio may have signed: the public portal URL and the URL as seen through any proxy."""
-    path_qs = request.url.path + (f"?{request.url.query}" if request.url.query else "")
-    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-    return [
-        settings.app_base_url.rstrip("/") + path_qs,
-        f"{proto}://{host}{path_qs}",
-        str(request.url),
-    ]
-
-
-@app.post("/api/sms/webhook")
-async def twilio_sms_webhook(
-    request: Request,
-    From: str = Form(""),
-    Body: str = Form(""),
-    To: str = Form(""),
-    AccountSid: Optional[str] = Form(None),
-    MessageSid: Optional[str] = Form(None),
-):
-    """Inbound webhook called by Twilio when an SMS, WhatsApp, or RCS text is received."""
-    from dojo.sms import handle_incoming_sms
-
-    form = await request.form()
-    params = {k: str(v) for k, v in form.items()}
-    signed = twilio_request_is_valid(
-        settings.twilio_auth_token,
-        request.headers.get("x-twilio-signature"),
-        _twilio_candidate_urls(request),
-        params,
-    )
-    if not signed:
-        if settings.require_auth:
-            logger.warning("Rejected SMS webhook with missing/invalid Twilio signature.")
-            raise HTTPException(status_code=403, detail="Invalid Twilio signature.")
-        logger.warning("SMS webhook has no valid Twilio signature; allowed because REQUIRE_AUTH is off.")
-
-    logger.info("Incoming text received (%d chars).", len(Body))  # no phone numbers or message text
-    twiml = handle_incoming_sms(
-        from_number=From,
-        query_text=Body,
-        qa_engine=qa_engine,
-        custom_settings=settings
-    )
-    return Response(content=twiml, media_type="application/xml")
 
 
 # --- Scheduled Cloud Cron Webhooks ---

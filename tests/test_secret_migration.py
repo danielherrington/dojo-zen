@@ -52,7 +52,6 @@ def test_new_secret_ids_follow_service_prefix():
 
 
 PERSONAL = {
-    "FAMILY_PHONE_NUMBERS": "dojo-zen-family-phone-numbers",
     "EMAIL_TO": "dojo-zen-email-to",
     "EMAIL_FROM": "dojo-zen-email-from",
     "DOJO_EMAIL": "dojo-zen-dojo-email",
