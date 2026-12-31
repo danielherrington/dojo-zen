@@ -70,7 +70,7 @@ def test_cron_authorized_query_secret(client, monkeypatch):
     monkeypatch.setattr("dojo.client.DojoClient.is_authenticated", lambda self: True)
     monkeypatch.setattr("dojo.monitor.MessageMonitor", MockMonitor)
 
-    res = client.post("/api/cron/check-alerts?secret=test-secret-123")
+    res = client.post("/api/cron/check-alerts", headers={"Authorization": "Bearer test-secret-123"})
     assert res.status_code == 200
     assert res.json()["status"] == "ok"
     assert "urgent_alerts_sent" in res.json()
@@ -109,7 +109,7 @@ def test_cron_check_alerts_reports_failed_sends(client, monkeypatch):
     monkeypatch.setattr("dojo.client.DojoClient.is_authenticated", lambda self: True)
     monkeypatch.setattr("dojo.monitor.MessageMonitor", MockMonitor)
 
-    res = client.post("/api/cron/check-alerts?secret=test-secret-123")
+    res = client.post("/api/cron/check-alerts", headers={"Authorization": "Bearer test-secret-123"})
     assert res.status_code == 200
     body = res.json()
     assert body["urgent_alerts_sent"] == 1
