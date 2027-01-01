@@ -562,6 +562,13 @@ class DojoDatabase:
             conn.commit()
         self.purge_expired_analytics()
 
+    def email_send_exists(self, email_id: str) -> bool:
+        with self.get_connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM email_sends WHERE email_id = ? LIMIT 1", (email_id,)
+            ).fetchone()
+        return row is not None
+
     def record_email_event(
         self, email_id: str, event_type: str, target: Optional[str] = None,
         client: Optional[str] = None, created_at: Optional[str] = None,

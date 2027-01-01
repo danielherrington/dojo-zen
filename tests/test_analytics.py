@@ -170,13 +170,13 @@ def server_client(db, monkeypatch):
 
 def test_open_pixel_records_event_and_is_uncacheable(server_client, db):
     eid = new_email_id()
+    db.record_email_send(eid, "digest", "s", 2, 3, (NOW - timedelta(hours=1)).isoformat())
     res = server_client.get(f"/t/o/{eid}.gif", headers={"User-Agent": "Mozilla/5.0 (via ggpht.com GoogleImageProxy)"})
     assert res.status_code == 200
     assert res.headers["content-type"] == "image/gif"
     assert "no-store" in res.headers["cache-control"]
     assert res.content == analytics.PIXEL_GIF
 
-    db.record_email_send(eid, "digest", "s", 2, 3, (NOW - timedelta(hours=1)).isoformat())
     events = db.get_analytics_rows("2000-01-01", "2000-01-01")["events"]
     assert [(e["event_type"], e["client"]) for e in events] == [("open", "gmail_proxy")]
 
@@ -195,6 +195,7 @@ def test_open_pixel_ignores_malformed_ids(server_client, db):
 ])
 def test_click_redirects_only_same_site(server_client, db, u, expected):
     eid = new_email_id()
+    db.record_email_send(eid, "digest", "s", 2, 3, (NOW - timedelta(hours=1)).isoformat())
     params = {"u": u} if u is not None else {}
     res = server_client.get(f"/t/c/{eid}", params=params, follow_redirects=False)
     assert res.status_code == 302

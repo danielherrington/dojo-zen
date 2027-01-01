@@ -63,9 +63,13 @@ async def lifespan(app: FastAPI):
         yield
 
 
+_expose_docs = not is_cloud_run()
 app = FastAPI(
     title="Dojo Zen Web Portal",
     description="Classroom Assistant for Daniel & Family",
+    docs_url="/docs" if _expose_docs else None,
+    redoc_url="/redoc" if _expose_docs else None,
+    openapi_url="/openapi.json" if _expose_docs else None,
     lifespan=lifespan,
 )
 
@@ -613,12 +617,48 @@ async def cron_daily_digest(
 # random 32-hex email ids, store no IPs or user-agents, and never return data.
 
 _NO_STORE = {"Cache-Control": "no-store, private, max-age=0"}
+_EMAIL_SEND_CACHE: dict[tuple[int, str], tuple[bool, float]] = {}
+_EMAIL_SEND_HIT_TTL_S = 300.0
+_EMAIL_SEND_MISS_TTL_S = 60.0
+_EMAIL_SEND_CACHE_MAX = 2048
+
+
+def _email_send_exists(email_id: str) -> bool:
+    """Verify ``email_id`` exists in ``dojo_email_sends`` with a short bounded in-memory cache (DAN-700)."""
+    import time
+    if not hasattr(db, "email_send_exists"):
+        return False
+    now = time.monotonic()
+    key = (id(db), email_id)
+    cached = _EMAIL_SEND_CACHE.get(key)
+    if cached is not None:
+        exists, expires_at = cached
+        if now < expires_at:
+            return exists
+        _EMAIL_SEND_CACHE.pop(key, None)
+    try:
+        exists = bool(db.email_send_exists(email_id))
+    except Exception as e:
+        logger.warning(f"Could not verify email send id {email_id}: {e}")
+        return False
+    if len(_EMAIL_SEND_CACHE) >= _EMAIL_SEND_CACHE_MAX:
+        # Evict expired entries first, then oldest entry if still full.
+        expired = [k for k, (_, exp) in _EMAIL_SEND_CACHE.items() if exp <= now]
+        for k in expired:
+            _EMAIL_SEND_CACHE.pop(k, None)
+        if len(_EMAIL_SEND_CACHE) >= _EMAIL_SEND_CACHE_MAX:
+            _EMAIL_SEND_CACHE.pop(next(iter(_EMAIL_SEND_CACHE)), None)
+    ttl = _EMAIL_SEND_HIT_TTL_S if exists else _EMAIL_SEND_MISS_TTL_S
+    _EMAIL_SEND_CACHE[key] = (exists, now + ttl)
+    return exists
 
 
 def _record_email_event(
     email_id: str, event_type: str, target: Optional[str], user_agent: Optional[str], kind: Optional[str] = None
 ) -> None:
     if not settings.email_tracking or not is_email_id(email_id) or not hasattr(db, "record_email_event"):
+        return
+    if not _email_send_exists(email_id):
         return
     # herrington.usage.v1 funnel step (DAN-233). No actor: each email goes to the whole family.
     funnel = kind if kind in FUNNELS else "email"
