@@ -33,6 +33,7 @@ SESSION_COOKIE = "__session"
 # Paths that never need the access token (they have their own auth or expose nothing private).
 PUBLIC_PATHS = {"/login", "/logout", "/api/status", "/favicon.ico"}
 PUBLIC_PREFIXES = ("/api/cron/",)
+DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
 
 
 def is_cloud_run() -> bool:
@@ -76,6 +77,8 @@ def _cookie(cookie_header: Optional[str], name: str) -> Optional[str]:
 def requires_token(path: str) -> bool:
     if path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES):
         return False
+    if path in DOCS_PATHS:
+        return True
     return path == "/mcp" or path.startswith("/mcp/") or path.startswith("/api/") or path == "/"
 
 

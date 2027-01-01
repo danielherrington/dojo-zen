@@ -218,6 +218,7 @@ def test_tracking_endpoints_emit_funnel_steps(db, monkeypatch, capsys):
     monkeypatch.setattr(server, "db", db)
     client = TestClient(server.app)
     eid = new_email_id()
+    db.record_email_send(eid, "alert", "s", 1, 1, datetime.now(timezone.utc).isoformat())
     client.get(f"/t/o/{eid}.gif", params={"k": "alert"})
     client.get(f"/t/c/{eid}", params={"u": "/?item=abc#item-abc", "k": "alert"}, follow_redirects=False)
     client.get(f"/t/c/{eid}", params={"u": "/", "k": "digest"}, follow_redirects=False)

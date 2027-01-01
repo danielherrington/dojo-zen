@@ -386,6 +386,10 @@ class FirestoreDojoDatabase:
             EXPIRE_FIELD: expire_at(sent_at, event_retention_days()),
         })
 
+    def email_send_exists(self, email_id: str) -> bool:
+        doc = self.email_send_col.document(email_id).get()
+        return bool(doc.exists)
+
     def record_email_event(
         self, email_id: str, event_type: str, target: Optional[str] = None,
         client: Optional[str] = None, created_at: Optional[str] = None,
